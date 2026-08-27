@@ -3,6 +3,17 @@ from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator
 
 
+def _check_photo_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        return None
+    if not value.startswith(("http://", "https://", "data:image/")):
+        raise ValueError("photo_url must be an http(s) URL or a data:image/* URL")
+    return value
+
+
 class ContactBase(BaseModel):
     """Fields shared by every contact request and response."""
 
@@ -69,6 +80,21 @@ class ContactBase(BaseModel):
         description="Free-form notes about the contact. No length limit.",
         examples=["Met at the SF hackathon."],
     )
+    photo_url: str | None = Field(
+        default=None,
+        max_length=3_000_000,
+        description=(
+            "Profile photo, as an image URL (`https://…`) or an inline "
+            "`data:image/…;base64,…` data URL. Shown as a circular avatar; "
+            "omitting it (or PUT-ing without it) clears the photo."
+        ),
+        examples=["https://example.com/ada.jpg"],
+    )
+
+    @field_validator("photo_url")
+    @classmethod
+    def _validate_photo_url(cls, value: str | None) -> str | None:
+        return _check_photo_url(value)
 
 
 _FULL_EXAMPLE = {
@@ -134,6 +160,16 @@ class ContactUpdate(BaseModel):
     postal_code: str | None = Field(default=None, max_length=20, description="New postal code.")
     country: str | None = Field(default=None, max_length=120, description="New country.")
     notes: str | None = Field(default=None, description="New notes; replaces the existing text.")
+    photo_url: str | None = Field(
+        default=None,
+        max_length=3_000_000,
+        description="New profile photo URL or data URL; send null to clear.",
+    )
+
+    @field_validator("photo_url")
+    @classmethod
+    def _validate_photo_url(cls, value: str | None) -> str | None:
+        return _check_photo_url(value)
 
 
 class ContactRead(ContactBase):
