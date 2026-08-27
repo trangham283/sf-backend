@@ -2,7 +2,7 @@
 
 A self-contained Contacts REST API built with **FastAPI** + **SQLAlchemy**, backed by an
 **in-memory SQLite database** by default. No external database, container, or migration
-step is needed — start the process and the API is ready.
+step is needed for the in-memory default — start the process and the API is ready.
 
 ## Quickstart
 
@@ -74,6 +74,13 @@ CONTACTS_DATABASE_URL="sqlite+pysqlite:///./contacts.db" .venv/bin/python -m app
 ```
 
 The same code runs unchanged against Postgres (`postgresql+psycopg://...`).
+
+Persistent databases are versioned with Alembic and automatically migrated to the
+latest revision on application startup. To apply migrations manually, run:
+
+```bash
+.venv/bin/alembic upgrade head
+```
 
 ### Configuration
 
