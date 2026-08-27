@@ -19,6 +19,40 @@ def test_create_contact(client, payload):
     assert body["created_at"] and body["updated_at"]
 
 
+def test_create_contact_with_photo_url(client, payload):
+    photo_url = "https://example.com/ada.jpg"
+    response = client.post(BASE, json={**payload, "photo_url": photo_url})
+    assert response.status_code == 201
+    assert response.json()["photo_url"] == photo_url
+
+
+def test_create_contact_with_data_photo_url(client, payload):
+    photo_url = "data:image/png;base64,iVBORw0KGgo="
+    response = client.post(BASE, json={**payload, "photo_url": photo_url})
+    assert response.status_code == 201
+    assert response.json()["photo_url"] == photo_url
+
+
+def test_create_rejects_invalid_photo_url_scheme(client, payload):
+    response = client.post(BASE, json={**payload, "photo_url": "javascript:alert(1)"})
+    assert response.status_code == 422
+
+
+def test_create_rejects_malformed_data_photo_urls(client, payload):
+    for photo_url in (
+        "data:image/png",
+        "data:image/png;base64,",
+        "data:image/png;base64,not!base64",
+    ):
+        response = client.post(BASE, json={**payload, "photo_url": photo_url})
+        assert response.status_code == 422
+
+
+def test_create_rejects_http_url_without_host(client, payload):
+    response = client.post(BASE, json={**payload, "photo_url": "https://"})
+    assert response.status_code == 422
+
+
 def test_create_requires_valid_email(client, payload):
     response = client.post(BASE, json={**payload, "email": "not-an-email"})
     assert response.status_code == 422
@@ -99,6 +133,22 @@ def test_patch_updates_only_sent_fields(client, payload):
     assert body["phone"] == "+1-000-000-0000"
     assert body["first_name"] == "Ada"
     assert body["company"] == "Analytical Engines"
+
+
+def test_patch_clears_photo_url(client, payload):
+    contact_id = client.post(
+        BASE,
+        json={**payload, "photo_url": "https://example.com/ada.jpg"},
+    ).json()["id"]
+    response = client.patch(f"{BASE}/{contact_id}", json={"photo_url": None})
+    assert response.status_code == 200
+    assert response.json()["photo_url"] is None
+
+
+def test_patch_rejects_blank_photo_url(client, payload):
+    contact_id = client.post(BASE, json=payload).json()["id"]
+    response = client.patch(f"{BASE}/{contact_id}", json={"photo_url": "   "})
+    assert response.status_code == 422
 
 
 def test_patch_duplicate_email_conflicts(client, payload):

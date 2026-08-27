@@ -1,6 +1,39 @@
+import base64
+import binascii
+import re
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator
+
+
+_IMAGE_DATA_URL = re.compile(r"^data:image/[A-Za-z0-9.+-]+;base64,(.+)$")
+
+
+def _check_photo_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        raise ValueError("photo_url must not be blank")
+
+    if value.startswith("data:image/"):
+        match = _IMAGE_DATA_URL.fullmatch(value)
+        if match is None:
+            raise ValueError("photo_url must be a valid base64 image data URL")
+        try:
+            decoded = base64.b64decode(match.group(1), validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("photo_url must be a valid base64 image data URL") from exc
+        if not decoded:
+            raise ValueError("photo_url must contain image data")
+        return value
+
+    parsed = urlparse(value)
+    if parsed.scheme in {"http", "https"} and parsed.netloc:
+        return value
+
+    raise ValueError("photo_url must be an http(s) URL or a valid base64 image data URL")
 
 
 class ContactBase(BaseModel):
@@ -69,6 +102,21 @@ class ContactBase(BaseModel):
         description="Free-form notes about the contact. No length limit.",
         examples=["Met at the SF hackathon."],
     )
+    photo_url: str | None = Field(
+        default=None,
+        max_length=3_000_000,
+        description=(
+            "Profile photo, as an image URL (`https://…`) or an inline "
+            "`data:image/…;base64,…` data URL. Shown as a circular avatar; "
+            "omitting it (or PUT-ing without it) clears the photo."
+        ),
+        examples=["https://example.com/ada.jpg"],
+    )
+
+    @field_validator("photo_url")
+    @classmethod
+    def _validate_photo_url(cls, value: str | None) -> str | None:
+        return _check_photo_url(value)
 
 
 _FULL_EXAMPLE = {
@@ -134,6 +182,16 @@ class ContactUpdate(BaseModel):
     postal_code: str | None = Field(default=None, max_length=20, description="New postal code.")
     country: str | None = Field(default=None, max_length=120, description="New country.")
     notes: str | None = Field(default=None, description="New notes; replaces the existing text.")
+    photo_url: str | None = Field(
+        default=None,
+        max_length=3_000_000,
+        description="New profile photo URL or data URL; send null to clear.",
+    )
+
+    @field_validator("photo_url")
+    @classmethod
+    def _validate_photo_url(cls, value: str | None) -> str | None:
+        return _check_photo_url(value)
 
 
 class ContactRead(ContactBase):

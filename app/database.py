@@ -1,6 +1,9 @@
 from collections.abc import Generator
+from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -35,6 +38,8 @@ engine = create_engine(
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
+BASELINE_REVISION = "0001_baseline"
+
 
 @event.listens_for(Engine, "connect")
 def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
@@ -45,11 +50,31 @@ def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
     cursor.close()
 
 
+def _run_migrations() -> None:
+    """Upgrade a persistent database, adopting an old unversioned schema if needed."""
+    project_root = Path(__file__).resolve().parent.parent
+    config = Config(str(project_root / "alembic.ini"))
+    config.set_main_option("script_location", str(project_root / "migrations"))
+    config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
+
+    table_names = set(inspect(engine).get_table_names())
+    if "contacts" in table_names and "alembic_version" not in table_names:
+        command.stamp(config, BASELINE_REVISION)
+
+    command.upgrade(config, "head")
+
+
 def init_db() -> None:
-    """Create tables. Called on startup; safe to call repeatedly."""
+    """Create an in-memory schema or migrate a persistent database to head."""
     from app import models  # noqa: F401  (register models on Base.metadata)
 
-    Base.metadata.create_all(bind=engine)
+    if engine.dialect.name == "sqlite" and (
+        ":memory:" in settings.database_url or "mode=memory" in settings.database_url
+    ):
+        Base.metadata.create_all(bind=engine)
+        return
+
+    _run_migrations()
 
 
 def get_db() -> Generator[Session, None, None]:
